@@ -1,0 +1,78 @@
+/* El pasaporte de segundo grado (spec 02). */
+.repaso { display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+.pp-numi { display: flex; align-items: center; justify-content: center; gap: 40px; }
+.pp-numi .bubble { max-width: 780px; }
+.pp-repetir { position: relative; flex: none; }
+.pp-repetir span { position: absolute; right: -26px; bottom: -12px; width: 60px; height: 60px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 30px; box-shadow: 0 5px 0 #D9D0F5; }
+
+.pasaporte { background: #FFFDF7; border: 8px solid var(--purple); border-radius: 40px; padding: 12px 18px 16px; box-shadow: 0 16px 40px rgba(43, 33, 80, 0.18); }
+.pp-titulo { text-align: center; font-size: 28px; color: var(--purple-d); margin-bottom: 10px; }
+.pp-grupo { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 8px; background: var(--cs); border-radius: 26px; padding: 8px 12px; margin-top: 10px; }
+.pp-grupo h3 { font-size: 24px; color: var(--cd); text-align: center; }
+.pp-grupo ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pp-parada { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; line-height: 1.15; }
+.pp-parada b { font-size: 18px; }
+.pp-parada small { font-size: 15px; font-weight: 800; color: var(--cd); min-height: 18px; }
+.pp-parada .pp-dibujo { width: 122px; height: 122px; overflow: visible; }
+.pp-sello .pp-dibujo { transform: rotate(-7deg); filter: drop-shadow(0 5px 4px rgba(43, 33, 80, 0.22)); }
+.pp-practicando .pp-dibujo { transform: rotate(5deg); filter: drop-shadow(0 5px 4px rgba(43, 33, 80, 0.2)); }
+.pp-proxima small { color: #1F6FC0; }
+.pp-pendiente b { color: var(--ink-soft); }
+.pp-en-curso .pp-dibujo { animation: pp-latido 1.6s ease-in-out infinite; }
+@keyframes pp-latido { 50% { transform: scale(1.1); } }
+.pp-nueva .pp-dibujo { animation: pp-sellar 0.55s cubic-bezier(.3, 1.4, .5, 1) var(--espera) both; }
+@keyframes pp-sellar { from { transform: scale(2.6) rotate(-35deg); opacity: 0; } }
+
+.pp-botones { display: flex; justify-content: center; align-items: center; gap: 34px; padding-bottom: 6px; }
+.pp-botones .btn { min-height: 68px; }
+.pp-botones .btn-big { min-width: 380px; }
+
+/* ---------- fiesta ---------- */
+.pp-premios { display: flex; justify-content: center; gap: 30px; }
+.pp-premio { background: #fff; border-radius: 32px; padding: 10px 26px; min-width: 280px; display: flex; flex-direction: column; align-items: center; box-shadow: 0 10px 26px rgba(43, 33, 80, 0.15); animation: pop 0.6s; }
+.pp-premio span { font-size: 82px; line-height: 1.15; }
+.pp-premio b { font-size: 26px; }
+.pp-premio small { font-size: 17px; color: var(--ink-soft); font-weight: 800; }
+.pp-premio-sticker { border: 6px solid #FF5D8F; }
+.pp-premio-medalla { border: 6px solid #FFC93C; }
+.fiesta { gap: 12px; }
+.fiesta .pp-parada .pp-dibujo { width: 92px; height: 92px; }
+
+.sticker.have.r-especial { background: linear-gradient(135deg, #FFE1EC, #E4F3FF); box-shadow: 0 6px 0 #E0346C, 0 0 26px rgba(255, 93, 143, 0.55); }
+
+/* ---------- tarjeta del inicio ---------- */
+.pp-tarjeta { width: 100%; background: #FFFDF7; border: 6px solid var(--purple); border-radius: 32px; padding: 12px 20px 16px; box-shadow: 0 14px 34px rgba(106, 63, 214, 0.28); }
+.pp-mini { display: flex; justify-content: space-between; gap: 4px; }
+.pp-mini span { flex: 1; max-width: 76px; }
+.pp-mini .pp-dibujo { display: block; width: 100%; height: auto; overflow: visible; }
+.pp-tarjeta-pie { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 8px; }
+.pp-tarjeta h2 { font-size: 28px; color: var(--purple-d); }
+.pp-tarjeta .btn { flex: none; min-height: 68px; }
+/* El viaje es lo destacado: la práctica mágica sigue, más chica. */
+.con-repaso .btn-magic { font-size: 24px; padding: 14px 26px; }
+.con-repaso .btn-magic small { font-size: 16px; }
+.con-repaso .btn-magic::after { display: none; }
+
+@media (orientation: portrait) {
+  .pp-grupo { grid-template-columns: 1fr; gap: 4px; }
+  .pp-parada .pp-dibujo { width: 138px; height: 138px; }
+}
+@media (orientation: landscape) and (max-height: 1060px) {
+  .repaso { gap: 12px; }
+  .repaso .pp-numi .mascot { width: 120px; height: 120px; }
+  .pasaporte { padding: 8px 16px 12px; }
+  .pp-titulo { font-size: 24px; margin-bottom: 0; }
+  .pp-grupo { padding: 4px 12px; margin-top: 8px; }
+  .pp-parada .pp-dibujo { width: 118px; height: 118px; }
+  .fiesta .pp-parada .pp-dibujo { width: 80px; height: 80px; }
+  .fiesta .pp-titulo { display: none; }
+  .fiesta .pp-premio span { font-size: 62px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-en-curso .pp-dibujo, .pp-nueva .pp-dibujo, .pp-premio, .repaso .mascot * , .repaso { animation: none !important; }
+}
+/* En vertical la tarjeta del viaje ocupa alto: los mundos se achican y todo entra sin desplazar. */
+@media (orientation: portrait) {
+  .home.con-repaso .world-card { min-height: 250px; }
+  .home.con-repaso .world-emoji { font-size: 92px; }
+}

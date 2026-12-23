@@ -1,13 +1,25 @@
 export const AVATARS = ['🦄', '🐱', '🐼', '🦊', '🐸', '🐧', '🦁', '🐰', '🐨', '🐙', '🦋', '🐬'];
 
-export const PRAISE = ['¡Genial!', '¡Muy bien!', '¡Excelente!', '¡Bravo!', '¡Increíble!', '¡Sos una genia!', '¡Perfecto!', '¡Bien ahí!', '¡Espectacular!', '¡Así se hace!'];
-export const COMBO_PRAISE = ['¡Estás on fire!', '¡Imparable!', '¡Qué racha!', '¡Súper cerebro!'];
-export const OOPS = ['¡Casi!', 'Uy, no fue esa', '¡Ups! Veamos juntas', 'No pasa nada, ¡aprendemos!'];
+// Cualquier acierto.
+export const PRAISE = ['¡Genial!', '¡Muy bien!', '¡Bien ahí!', '¡Así se hace!', '¡Te salió!', '¡Eso!', '¡Bravo!', '¡Buenísimo!'];
+// Elogio al proceso: sólo cuando la app sabe que pasó (ver `elogio` en pistas.js). El
+// segundo intento usa los festejos de pistas.js.
+export const PRAISE_PROCESO = {
+  revancha: ['¡No te rendiste y te salió!', '¡Volviste a probar y llegaste!'],
+  ayuda: ['¡Usaste la pista y te salió!', '¡Qué bien que pediste una pista!'],
+  ayuda3: ['¡Usaste la ayuda y te salió!', '¡Pediste ayuda y la cuenta la hiciste vos!'], // niveles 3 y 4
+  ayuda5: ['¡La resolvimos juntas!', '¡La hicimos juntas, paso a paso!'], // copió: no dice que corrigió
+  tardo: ['¡Te tomaste tu tiempo y te salió!', '¡Seguiste hasta el final!'],
+};
+export const COMBO_PRAISE = ['¡Qué racha!', '¡Imparable!', '¡Cuántas seguidas!', '¡Venís con todo!'];
+export const OOPS = ['¡Ups! Veamos juntas', 'Mmm, miremos otra vez', 'Esta la pensamos juntas'];
 
 export const RARITY = {
   common: { name: 'Común', color: '#7DD3FC', chance: 0.68 },
   rare: { name: 'Rara', color: '#C084FC', chance: 0.27 },
   legend: { name: 'Legendaria', color: '#FBBF24', chance: 0.05 },
+  // No sale en los sobres: se gana completando el pasaporte (spec 02).
+  especial: { name: 'Especial', color: '#FF5D8F', chance: 0 },
 };
 
 export const STICKERS = [
@@ -26,6 +38,8 @@ export const STICKERS = [
   // legendarias
   ['s_unicorn', '🦄', 'Unicornio', 'legend'], ['s_dragon', '🐉', 'Dragón', 'legend'], ['s_star', '🌟', 'Estrella mágica', 'legend'],
   ['s_gem', '💎', 'Diamante', 'legend'],
+  // especial
+  ['s_pasaporte', '🧳', 'Valija viajera', 'especial'],
 ].map(([id, emoji, name, rarity]) => ({ id, emoji, name, rarity }));
 
 export const PACK_COST = 15;
@@ -40,7 +54,7 @@ export const BADGES = [
   { id: 'p100', emoji: '💪', name: '100 problemas', desc: 'Resolvé 100 problemas', test: (s) => s.totals.correct >= 100 },
   { id: 'p500', emoji: '🧠', name: '500 problemas', desc: 'Resolvé 500 problemas', test: (s) => s.totals.correct >= 500 },
   { id: 'p1000', emoji: '🏆', name: '¡1000 problemas!', desc: 'Resolvé 1000 problemas', test: (s) => s.totals.correct >= 1000 },
-  { id: 'crown1', emoji: '👑', name: 'Primera corona', desc: 'Dominá un nivel con velocidad', test: (s) => Object.values(s.skills).some((k) => k.crowned) },
+  { id: 'crown1', emoji: '👑', name: 'Primera corona', desc: 'Ganá la corona de un nivel', test: (s) => Object.values(s.skills).some((k) => k.crowned) },
   { id: 'streak3', emoji: '📅', name: '3 días seguidos', desc: 'Practicá 3 días seguidos', test: (s) => s.streak.best >= 3 },
   { id: 'streak7', emoji: '🗓️', name: 'Una semana', desc: 'Practicá 7 días seguidos', test: (s) => s.streak.best >= 7 },
   { id: 'speed15', emoji: '⚡', name: 'Rayo', desc: '15 en una carrera', test: (s) => Object.entries(s.records).some(([k, r]) => k.startsWith('speed_') && r >= 15) },
@@ -53,6 +67,7 @@ export const BADGES = [
   { id: 'boss4', emoji: '🛡️', name: 'Heroína', desc: 'Ganale a los 4 jefes', test: (s) => Object.keys(s.bosses || {}).length >= 4 },
   { id: 'stickers10', emoji: '📒', name: 'Coleccionista', desc: 'Juntá 10 stickers distintos', test: (s) => Object.keys(s.stickers).length >= 10 },
   { id: 'legend', emoji: '🌟', name: '¡Legendaria!', desc: 'Conseguí un sticker legendario', test: (s) => STICKERS.some((k) => k.rarity === 'legend' && s.stickers[k.id]) },
+  { id: 'lista2', emoji: '🎓', name: 'Lista para segundo', desc: 'Completá el pasaporte', test: (s) => [s.repaso?.actual, ...(s.repaso?.historial || [])].some((r) => r?.fin) },
 ];
 
 // Tienda de Numi: cosas para ponerle, se pagan con estrellas.

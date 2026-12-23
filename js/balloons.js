@@ -1,8 +1,9 @@
 // Juego de globos: la respuesta correcta sube en un globo, ¡hay que reventarlo antes de que se escape!
-import { OPS, generate, smartSkill, recordAnswer, shuffle } from './engine.js';
+import { OPS, generate, smartSkill, recordAnswer, registrarEscape, shuffle } from './engine.js';
 import { sfx, say } from './sound.js';
 import { confetti } from './fx.js';
-import { mascot } from './ui.js';
+import { mascot, retenerAvisos, soltarAvisos } from './ui.js';
+import { anotar, nuevaSesion } from './log.js';
 
 const COLORS = ['#FF5D8F', '#3B9EFF', '#FFB703', '#2EC27E', '#8B5CF6', '#FF8A3D'];
 
@@ -29,13 +30,17 @@ export function balloonsScreen(app) {
   let last = 0;
   let over = false;
   let busy = false;
+  const ses = nuevaSesion();
+
+  // given '' = el globo se escapó sin que respondiera.
+  const registrar = (given, ms) => anotar({ problema: p, given, ms, kind: 'balloons', ses });
 
   const speed = () => 70 + Math.min(score, 25) * 7; // px por segundo
 
   function question() {
     if (over) return;
     busy = false;
-    p = generate(state, smartSkill(state), 'choice');
+    p = generate(state, smartSkill(state, undefined, { soloHechos: true }), 'choice');
     $('.js-q').innerHTML = `${p.a} ${OPS[p.op].sym} ${p.b} = <span>?</span>`;
     sky.querySelectorAll('.balloon').forEach((b) => b.remove());
     const H = sky.clientHeight;
@@ -83,7 +88,10 @@ export function balloonsScreen(app) {
 
   function escaped() {
     busy = true;
-    recordAnswer(state, p, false, performance.now() - shownAt);
+    const ms = performance.now() - shownAt;
+    registrar('', ms);
+    registrarEscape(state, p, ms);
+    app.save();
     loseLife(`¡Se escapó! Era <span>${p.answer}</span>`);
   }
 
@@ -95,6 +103,7 @@ export function balloonsScreen(app) {
     if (v === p.answer) {
       busy = true;
       const ms = performance.now() - shownAt;
+      registrar(v, ms);
       app.handleEvents(recordAnswer(state, p, true, ms));
       score++;
       state.stars++;
@@ -111,7 +120,9 @@ export function balloonsScreen(app) {
     } else {
       el.classList.add('popped', 'bad');
       busy = true;
-      app.handleEvents(recordAnswer(state, p, false, performance.now() - shownAt));
+      const ms = performance.now() - shownAt;
+      registrar(v, ms);
+      app.handleEvents(recordAnswer(state, p, false, ms));
       app.save();
       loseLife(`${p.a} ${OPS[p.op].sym} ${p.b} = <span>${p.answer}</span>`);
     }
@@ -134,11 +145,13 @@ export function balloonsScreen(app) {
     if (record && score > 0) { sfx('fanfare'); app.celebrate(); say('¡Nuevo récord!'); }
     sky.querySelector('.js-again').addEventListener('click', () => app.go('balloons', {}, { push: false }));
     sky.querySelector('.js-home').addEventListener('click', () => app.go('home', {}, { push: false }));
+    soltarAvisos(); // ya no hay cuenta en juego: ahora sí, los premios
   }
 
   $('.js-quit').addEventListener('click', () => { sfx('tap'); app.back(); });
-  app.onLeave(() => { over = true; cancelAnimationFrame(raf); });
+  app.onLeave(() => { over = true; cancelAnimationFrame(raf); soltarAvisos(); });
 
+  retenerAvisos(); // los carteles taparían la cuenta y los globos
   hearts();
   question();
   raf = requestAnimationFrame(step);

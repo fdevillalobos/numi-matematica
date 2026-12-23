@@ -1,7 +1,9 @@
 import {
-  WORLDS, SKILL, SKILLS, skillsOf, skillState, frontier, levelFromXp, todayKey, speedOf, isWorldComplete, nextSkill, lessonsNeeded,
+  WORLDS, SKILL, SKILLS, skillsOf, skillState, frontier, levelFromXp, todayKey, isWorldComplete, nextSkill, lessonsNeeded, opDisponible, opEnCarrera, cumplirMeta,
 } from './engine.js';
-import { load, save, reset, exportJson, importJson } from './store.js';
+import { load, save, reset, exportJson, leerCopia } from './store.js';
+import { registro } from './log.js';
+import { actualizarModelo, aplicarPausa } from './model.js';
 import { sfx, say, unlock as unlockAudio, configure as configureSound, spanishVoices, currentVoice } from './sound.js';
 import { confetti, bigCelebration } from './fx.js';
 import { mascot, bubble, toast, modal, esc, progressRing, starsHtml, setOutfit } from './ui.js';
@@ -10,11 +12,27 @@ import { dotArray } from './visuals.js';
 import { playScreen, BOSSES } from './game.js';
 import { balloonsScreen } from './balloons.js';
 import { inkPad, setPersonalTemplates, logSample, compact } from './ink.js';
+import { alAbrir, situacionRepaso } from './repaso.js';
+import { faltaFiesta } from './premio.js';
+import { pantallaInvitacion, pantallaPasaporte, pantallaFiesta, pedirRepaso, tarjetaRepaso } from './pasaporte.js';
+import { pantallaPanel } from './panel.js';
 
 const host = document.getElementById('app');
 let state = load();
 configureSound(state.settings);
 setOutfit(state.outfit);
+
+// Estado de cada nivel (firme, oxidado…) según el registro. Si no se pudo leer, queda el
+// que estaba y sólo se le aplica la regla de la pausa.
+function refrescarModelo() {
+  const deQuien = state;
+  return registro.leer().then((intentos) => {
+    if (deQuien !== state) return; // mientras tanto se importó o se borró todo
+    if (intentos) actualizarModelo(state, intentos);
+    else aplicarPausa(state);
+    save(state);
+  });
+}
 
 const leaveFns = [];
 const history = [];
@@ -24,6 +42,7 @@ const app = {
   get state() { return state; },
   root: null,
   save: () => save(state),
+  refrescarModelo: () => refrescarModelo(),
   go(name, params = {}, { push = true } = {}) {
     while (leaveFns.length) { try { leaveFns.pop()(); } catch (e) { console.error(e); } }
     document.querySelectorAll('.modal-wrap').forEach((m) => m.remove());
@@ -52,7 +71,7 @@ const app = {
         sfx('levelup');
       } else if (ev.type === 'crown') {
         state.stars += 10;
-        notify(`👑 ¡Corona en <b>${esc(SKILL[ev.skill].name)}</b>! Sos rapidísima. +10⭐`, 'crown');
+        notify(`👑 ¡Corona en <b>${esc(SKILL[ev.skill].name)}</b>! Practicaste un montón. +10⭐`, 'crown');
         sfx('fanfare');
       }
     }
@@ -63,13 +82,11 @@ const app = {
     state.xp += n;
     const after = levelFromXp(state.xp).level;
     if (after > before) setTimeout(() => levelUp(after), 1000);
-    const d = state.daily[todayKey()];
-    if (d && !d.goalDone && d.problems >= state.settings.dailyGoal) {
-      d.goalDone = true;
-      state.stars += 10;
-      notify('🎯 ¡Cumpliste la meta del día! +10⭐', 'goal');
-    }
+    app.revisarMeta();
     app.checkBadges();
+  },
+  revisarMeta() {
+    if (cumplirMeta(state)) notify('🎯 ¡Cumpliste la meta del día! +10⭐', 'goal');
   },
   checkBadges() {
     for (const b of BADGES) {
@@ -236,6 +253,8 @@ const SCREENS = {
 
   home() {
     if (!state.profile) return app.go('onboarding', {}, { push: false });
+    if (faltaFiesta(state)) return app.go('fiestaResult', {}, { push: false });
+    const conRepaso = situacionRepaso(state) === 'sin-terminar';
     const root = app.root;
     const name = esc(state.profile.name);
     const hour = new Date().getHours();
@@ -246,12 +265,12 @@ const SCREENS = {
       : (state.daily[todayKey()]?.goalDone ? `¡Ya cumpliste tu meta de hoy, ${name}! 🎉 ¿Un poquito más?`
         : Math.random() < 0.5 ? `${hello}, ${name}! Hoy podemos practicar <b>${esc(mulFront.name)}</b> 🚀`
         : NUMI_SAYS[Math.floor(Math.random() * NUMI_SAYS.length)]);
-    root.innerHTML = `<div class="screen home">
+    root.innerHTML = `<div class="screen home ${conRepaso ? 'con-repaso' : ''}">
       ${topbar()}
       <section class="hero">
         <button class="hero-mascot js-numi" aria-label="Vestir a Numi">${mascot('happy', 190, 'bob')}<span class="numi-tag">👗 Vestime</span></button>
         <div class="hero-right">
-          ${bubble(greet, 'bubble-left big js-greet')}
+          ${conRepaso ? tarjetaRepaso(state) : bubble(greet, 'bubble-left big js-greet')}
           <div class="hero-btns"><button class="btn btn-magic js-smart"><span class="sparkle">✨</span> Práctica mágica<small>Numi elige lo justo para vos</small></button>
           ${state.lastChest !== todayKey() ? '<button class="chest js-chest" aria-label="Cofre del día"><span>🎁</span><b>¡Cofre del día!</b></button>' : ''}</div>
           ${missionsHtml()}
@@ -290,7 +309,8 @@ const SCREENS = {
     root.querySelector('.js-balloons').addEventListener('click', () => { unlockAudio(); sfx('tap'); app.go('balloons'); });
     root.querySelector('.js-numi').addEventListener('click', () => { unlockAudio(); sfx('pop'); app.go('shop'); });
     root.querySelector('.js-chest')?.addEventListener('click', () => { unlockAudio(); openChest(); });
-    root.querySelector('.js-greet').addEventListener('click', (e) => {
+    root.querySelector('.js-repaso')?.addEventListener('click', () => { unlockAudio(); sfx('tap'); app.go('repaso'); });
+    root.querySelector('.js-greet')?.addEventListener('click', (e) => {
       sfx('pop');
       e.currentTarget.innerHTML = NUMI_SAYS[Math.floor(Math.random() * NUMI_SAYS.length)];
       e.currentTarget.classList.remove('pop'); void e.currentTarget.offsetWidth; e.currentTarget.classList.add('pop');
@@ -302,10 +322,11 @@ const SCREENS = {
     const w = WORLDS.find((x) => x.id === op);
     const list = skillsOf(op);
     const front = frontier(state, op);
-    const rowH = 150;
+    const rowH = 220; // alto de un nivel (corona, círculo, estrellas y nombre) sin que el de abajo lo tape
     const xs = list.map((_, i) => 50 + 26 * Math.sin(i * 1.15));
     const H = (list.length + 1) * rowH + 80;
-    const bossOpen = state.settings.unlockAll || list.filter((s) => { const st = skillState(state, s.id); return st.stars >= 2 || st.placed || st.crowned; }).length >= 2;
+    const presentada = opDisponible(state, op); // una idea que todavía no vio no tiene jefe
+    const bossOpen = presentada && (state.settings.unlockAll || list.filter((s) => { const st = skillState(state, s.id); return st.stars >= 2 || st.placed || st.crowned; }).length >= 2);
     const pts = list.map((_, i) => `${xs[i]},${i * rowH + 90}`).join(' ');
     root.innerHTML = `<div class="screen world theme-${op}" style="--c:${w.color};--cd:${w.dark};--cs:${w.soft}">
       ${topbar({ back: true, title: `${w.emoji} ${w.name}` })}
@@ -340,7 +361,11 @@ const SCREENS = {
       if (!n) return;
       sfx('tap');
       if (n.dataset.boss) {
-        if (!bossOpen) { toast('Pasá 2 niveles de este mundo para desafiar al jefe ⚔️'); return; }
+        if (!bossOpen) {
+          if (presentada) toast('Pasá 2 niveles de este mundo para desafiar al jefe ⚔️');
+          else toast('El jefe está durmiendo. Cuando aprendamos juntas a dividir, lo despertamos.', { ms: 4500 }); // más larga: que llegue a leerla
+          return;
+        }
         const m = modal(`<div class="center"><div class="boss-big">${BOSSES[op][0]}</div><h2>${esc(BOSSES[op][1])}</h2>
           <p>Tiene <b>10 vidas</b>. Cada respuesta bien le saca una. ¡Ganale antes de que se terminen las preguntas!</p>
           <button class="btn btn-big btn-go js-fight">⚔️ ¡A la batalla!</button></div>`);
@@ -352,6 +377,11 @@ const SCREENS = {
   },
 
   play(session) { playScreen(app, session); },
+
+  repaso() { pantallaInvitacion(app); },
+  pasaporteResult(datos) { pantallaPasaporte(app, datos); },
+  fiestaResult() { pantallaFiesta(app); },
+  panel() { pantallaPanel(app); },
 
   balloons() { balloonsScreen(app); },
 
@@ -368,7 +398,6 @@ const SCREENS = {
         <div class="big-stars">${[0, 1, 2].map((i) => `<span class="bs" data-i="${i}">★</span>`).join('')}</div>
         <div class="result-stats">
           <div><b>${r.correct}/${r.total}</b><span>bien a la primera</span></div>
-          <div><b>${r.avg.toFixed(1)} s</b><span>por problema</span></div>
           <div><b>+${r.earned}</b><span>⭐ ganadas</span></div>
           <div><b>${r.bestCombo}</b><span>🔥 mejor racha</span></div>
         </div>
@@ -433,7 +462,7 @@ const SCREENS = {
 
   placementResult({ result }) {
     const root = app.root;
-    const rows = WORLDS.map((w) => {
+    const rows = WORLDS.filter((w) => opDisponible(state, w.id)).map((w) => {
       const id = result[w.id] || skillsOf(w.id)[0].id;
       return `<div class="place-row" style="--c:${w.color}"><span>${w.emoji}</span><div><b>${w.short}</b><small>Empezás en: ${esc(SKILL[id].name)}</small></div></div>`;
     }).join('');
@@ -646,10 +675,9 @@ const SCREENS = {
       ${WORLDS.map((w) => `<section class="panel" style="--c:${w.color};--cs:${w.soft}"><h2>${w.emoji} ${w.name}</h2>
         <div class="skill-rows">${skillsOf(w.id).map((s) => {
           const st = skillState(state, s.id);
-          const sp = speedOf(st);
           return `<div class="skill-row ${isUnlocked(s.id) ? '' : 'dim'}"><span class="sr-name">${esc(s.name)}</span>
             <span class="sr-bar"><i style="width:${st.mastery}%"></i></span><span class="sr-pct">${st.mastery}%</span>
-            <span class="sr-speed">${sp ? `⏱️ ${sp.toFixed(1)} s` : ''}</span><span class="sr-stars">${starsHtml(st.stars)}${st.crowned ? '👑' : ''}</span></div>`;
+            <span class="sr-stars">${starsHtml(st.stars)}${st.crowned ? '👑' : ''}</span></div>`;
         }).join('')}</div></section>`).join('')}
     </div>`;
     bindTop(root);
@@ -667,9 +695,10 @@ const SCREENS = {
     root.innerHTML = `<div class="screen parents">
       ${topbar({ back: true, title: '⚙️ Para adultos' })}
       <section class="panel"><h2>Resumen</h2>
+        <button class="btn js-comova">📋 Cómo va ${esc(state.profile?.name || '')}</button>
         <ul class="plain">${fronts}</ul>
         <h3>Tablas que más le cuestan</h3><div class="chips">${weak}</div>
-        <p class="small">La app sube de nivel sola cuando hay 85% de dominio (precisión + velocidad) en los últimos 12 problemas, o al terminar una lección con 2 estrellas o más. Los hechos que falla vuelven más seguido (repaso espaciado).</p>
+        <p class="small">El nivel siguiente se abre cuando termina 2 lecciones del nivel con 2 estrellas o más, o sea 7 de 10 bien a la primera (en las sumas llevando pide 3 o 4). El dominio mira los aciertos; la velocidad cuenta sólo en los hechos que se saben de memoria (sumas y restas chicas, tablas y divisiones), no en las cuentas con pasos. Los hechos que falla vuelven más seguido (repaso espaciado).</p>
       </section>
       <section class="panel"><h2>Ajustes</h2>
         <label class="set"><span>🔈 Sonidos</span><input type="checkbox" class="js-sound" ${s.sound ? 'checked' : ''}></label>
@@ -688,6 +717,7 @@ const SCREENS = {
       <section class="panel"><h2>Progreso</h2>
         <div class="row wrap">
           <button class="btn btn-soft js-teach">✏️ Enseñarle mi letra a Numi</button>
+          <button class="btn btn-soft js-pedirrepaso">🎒 Hacer un repaso</button>
           <button class="btn btn-soft js-place">🧭 Repetir desafío inicial</button>
           <button class="btn btn-soft js-export">💾 Guardar copia</button>
           <button class="btn btn-soft js-inkexport">📤 Exportar muestras de letra (${(state.inkLog || []).length})</button>
@@ -728,15 +758,22 @@ const SCREENS = {
     $('.js-all').addEventListener('change', (e) => { s.unlockAll = e.target.checked; apply(); });
     $('.js-name').addEventListener('change', (e) => { state.profile.name = e.target.value.trim() || state.profile.name; apply(); });
     $('.js-place').addEventListener('click', () => app.play({ kind: 'placement' }));
+    $('.js-comova').addEventListener('click', () => { sfx('tap'); app.go('panel'); });
+    $('.js-pedirrepaso').addEventListener('click', () => pedirRepaso(app));
     $('.js-teach').addEventListener('click', () => app.go('teach'));
-    $('.js-export').addEventListener('click', () => {
+    // El registro se lee al abrir la pantalla: en el iPad, navigator.share tiene que
+    // llamarse enseguida del toque, sin esperar a IndexedDB.
+    let intentos;
+    const exportBtn = $('.js-export');
+    exportBtn.disabled = true;
+    registro.leer().then((lista) => { intentos = lista; exportBtn.disabled = false; });
+    exportBtn.addEventListener('click', () => {
       const name = `numi-${todayKey()}.json`;
-      const file = new File([exportJson(state)], name, { type: 'application/json' });
+      const file = new File([exportJson(state, intentos)], name, { type: 'application/json' });
       if (navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file], title: 'Progreso de Numi' }).catch(() => {}); return; }
-      const blob = new Blob([exportJson(state)], { type: 'application/json' });
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `numi-${todayKey()}.json`;
+      a.href = URL.createObjectURL(file);
+      a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
@@ -744,13 +781,21 @@ const SCREENS = {
     $('.js-file').addEventListener('change', async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      try { state = importJson(await f.text()); save(state); configureSound(state.settings); toast('Copia cargada ✔︎'); app.go('home', {}, { push: false }); }
-      catch (err) { toast('No se pudo leer el archivo'); }
+      try {
+        const copia = leerCopia(await f.text());
+        state = copia.state;
+        save(state);
+        // El progreso que entra es otro: su registro (o ninguno) reemplaza al que había.
+        registro.reemplazar(copia.intentos).then((bien) => { if (!bien) registro.borrar(); return refrescarModelo(); });
+        configureSound(state.settings); toast('Copia cargada ✔︎');
+        // Como al abrir la app: si la copia viene de antes de una pausa, se ofrece el repaso.
+        app.go(revisarRepaso() === 'ofrecer' ? 'repaso' : 'home', {}, { push: false });
+      } catch (err) { toast('No se pudo leer el archivo'); }
     });
     $('.js-reset').addEventListener('click', () => {
       const m = modal(`<div class="center"><h2>¿Borrar todo el progreso?</h2><p>Se pierden estrellas, stickers y niveles. No se puede deshacer.</p>
         <div class="row"><button class="btn btn-soft" data-close>Cancelar</button><button class="btn btn-danger js-yes">Sí, borrar</button></div></div>`);
-      m.el.querySelector('.js-yes').addEventListener('click', () => { state = reset(); configureSound(state.settings); m.close(); history.length = 0; app.go('onboarding', {}, { push: false }); });
+      m.el.querySelector('.js-yes').addEventListener('click', () => { state = reset(); registro.borrar(); configureSound(state.settings); m.close(); history.length = 0; app.go('onboarding', {}, { push: false }); });
     });
   },
 };
@@ -767,13 +812,15 @@ function levelCard(id, isNextLocked) {
   const st = skillState(state, id);
   const w = WORLDS.find((x) => x.id === s.op);
   const open = isUnlocked(id);
-  const sp = speedOf(st);
+  const deMemoria = s.tipo === 'hecho';
   let body;
   if (open) {
     body = `<div class="lc-stars">${starsHtml(st.stars)}</div>
-      <div class="lc-stats"><div><b>${st.mastery}%</b><span>dominio</span></div><div><b>${sp ? sp.toFixed(1) + ' s' : '—'}</b><span>velocidad</span></div><div><b>${st.crowned ? '👑' : '—'}</b><span>corona</span></div></div>
+      <div class="lc-stats"><div><b>${st.mastery}%</b><span>dominio</span></div><div><b>${st.crowned ? '👑' : '—'}</b><span>corona</span></div></div>
       ${nextSkill(id) && !isUnlocked(nextSkill(id).id) ? `<p class="lc-need">Para abrir el siguiente nivel: ${lessonsNeeded(id)} lecciones con 2⭐ o más ${lessonDots(id)}</p>` : ''}
-      <p class="small">${st.crowned ? '¡Ya lo dominás! Podés practicarlo para no olvidarte.' : 'Respondé bien y rápido para ganar la corona 👑'}</p>
+      <p class="small">${st.crowned ? '¡Ya lo dominás! Podés practicarlo para no olvidarte.'
+        : deMemoria ? 'Practicá hasta que te salga de memoria y ganás la corona 👑'
+          : 'Respondé bien muchas veces para ganar la corona 👑'}</p>
       <button class="btn btn-big btn-go js-play">¡Jugar! ▶</button>`;
   } else if (isNextLocked) {
     const prev = skillsOf(s.op)[skillsOf(s.op).findIndex((k) => k.id === id) - 1];
@@ -806,7 +853,7 @@ function openChest() {
 function speedPicker() {
   sfx('tap');
   const m = modal(`<div class="center"><h2>⏱️ Carrera contra el reloj</h2><p>¿Cuántas podés hacer en 60 segundos?</p>
-    <div class="speed-picks">${WORLDS.map((w) => `<button class="speed-pick" data-op="${w.id}" style="--c:${w.color};--cd:${w.dark}">
+    <div class="speed-picks">${WORLDS.filter((w) => opEnCarrera(state, w.id)).map((w) => `<button class="speed-pick" data-op="${w.id}" style="--c:${w.color};--cd:${w.dark}">
       <span>${w.emoji}</span><b>${w.short}</b><small>🏆 ${state.records[`speed_${w.id}`] || 0}</small></button>`).join('')}</div></div>`);
   m.el.querySelector('.speed-picks').addEventListener('click', (e) => {
     const b = e.target.closest('.speed-pick');
@@ -862,5 +909,23 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-app.go(state.profile ? 'home' : 'onboarding', {}, { push: false });
+// ¿Volvió después de una pausa? Se pregunta antes de que registre actividad hoy (spec 02).
+function revisarRepaso() {
+  if (!state.profile) return null;
+  const situacion = alAbrir(state);
+  if (situacion) save(state);
+  return situacion;
+}
+const alArrancar = revisarRepaso();
+
+refrescarModelo();
+// La app instalada puede volver de segundo plano días después sin recargarse.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  // En medio de un juego, del pasaporte o de la fiesta no se la saca de donde está.
+  if (!['play', 'balloons', 'pasaporteResult', 'fiestaResult'].includes(currentScreen?.name) && revisarRepaso() === 'ofrecer') app.go('repaso');
+  refrescarModelo();
+});
+
+app.go(!state.profile ? 'onboarding' : alArrancar === 'ofrecer' ? 'repaso' : 'home', {}, { push: false });
 window.__app = app; // para depurar

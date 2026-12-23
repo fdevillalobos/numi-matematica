@@ -1,4 +1,6 @@
 // Sonidos sintetizados con WebAudio (sin archivos) + voz en español.
+import { segments, fullKey } from './voice.js';
+
 let ctx = null;
 let enabled = true;
 let voiceOn = true;
@@ -16,7 +18,7 @@ function ac() {
     if (!C) return null;
     ctx = new C();
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state !== 'running') ctx.resume().catch(() => {}); // iOS: 'suspended' o 'interrupted'
   return ctx;
 }
 
@@ -66,9 +68,30 @@ const GOOD = ['paulina', 'mónica', 'monica', 'marisol', 'angélica', 'angelica'
 const BAD = ['eddy', 'flo', 'grandma', 'grandpa', 'reed', 'rocko', 'sandy', 'shelley', 'diego', 'jorge', 'juan', 'carlos', 'pablo', 'enrique', 'albert', 'bad news', 'bahh', 'bells', 'boing', 'bubbles', 'cellos', 'good news', 'jester', 'organ', 'superstar', 'trinoids', 'whisper', 'wobble', 'zarvox', 'junior', 'ralph', 'fred', 'kathy'];
 let preferred = '';
 
-export function spanishVoices() {
+// Voz grabada (audio/voz/, ver tools/voz/README.md): si está, es la "voz" preferida.
+const PACK = { dir: './audio/voz/', keys: null, version: '', ext: 'm4a' };
+const PACK_VOICE = { name: 'Numi (voz grabada)', lang: 'es', voiceURI: 'numi:grabada', localService: true };
+const missing = new Set();
+if (typeof window !== 'undefined') {
+  fetch(`${PACK.dir}manifest.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((m) => {
+    if (!m?.keys?.length) return;
+    Object.assign(PACK, { keys: new Set(m.keys), version: m.version, ext: m.ext || 'm4a', name: m.name });
+    PACK_VOICE.name = `${m.name || 'Numi'} (voz grabada)`;
+    const files = m.keys.filter((k) => !k.startsWith('f-')).map(clipUrl);
+    navigator.serviceWorker?.ready.then((r) => r.active?.postMessage({ type: 'voz', version: m.version, files }));
+  }).catch(() => { /* sin voz grabada */ });
+  window.numiVoz = { faltantes: () => [...missing] };
+}
+const usePack = () => PACK.keys && (!preferred || preferred === PACK_VOICE.voiceURI);
+const clipUrl = (key) => `${PACK.dir}${key}.${PACK.ext}?v=${PACK.version}`;
+
+function systemVoices() {
   if (!('speechSynthesis' in window)) return [];
   return speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('es'));
+}
+
+export function spanishVoices() {
+  return PACK.keys ? [PACK_VOICE, ...systemVoices()] : systemVoices();
 }
 
 function score(v) {
@@ -83,23 +106,88 @@ function score(v) {
   return s;
 }
 
+// Voz del sistema: la elegida, o la mejor que haya (también es el respaldo de la voz grabada).
 function pickVoice() {
-  const vs = spanishVoices();
+  const vs = systemVoices();
   if (!vs.length) return;
-  voice = (preferred && vs.find((v) => v.voiceURI === preferred)) || vs.slice().sort((a, b) => score(b) - score(a))[0];
-  if (!preferred && score(voice) < 0) voice = null; // mejor callar que una voz fea
+  voice = vs.find((v) => v.voiceURI === preferred) || vs.slice().sort((a, b) => score(b) - score(a))[0];
+  if (!vs.some((v) => v.voiceURI === preferred) && score(voice) < 0) voice = null; // mejor callar que una voz fea
 }
 
 export function setVoice(uri) { preferred = uri || ''; pickVoice(); }
-export function currentVoice() { return voice; }
+export function currentVoice() { return usePack() ? PACK_VOICE : voice; }
 
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   speechSynthesis.onvoiceschanged = pickVoice;
   pickVoice();
 }
 
-export function say(text, { force = false } = {}) {
-  if ((!voiceOn && !force) || !('speechSynthesis' in window) || !voice) return;
+// Clips decodificados (pocos: cada segundo de audio ocupa ~200 KB en memoria).
+const buffers = new Map();
+function clip(key) {
+  let p = buffers.get(key);
+  if (p) { buffers.delete(key); buffers.set(key, p); return p; }
+  p = fetch(clipUrl(key)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then((ab) => new Promise((ok, fail) => ctx.decodeAudioData(ab, ok, fail)));
+  p.catch(() => buffers.delete(key));
+  buffers.set(key, p);
+  if (buffers.size > 120) buffers.delete(buffers.keys().next().value);
+  return p;
+}
+
+// La frase entera si está grabada; si no, armada por partes. null si falta algo.
+function plan(text) {
+  const f = fullKey(text);
+  if (PACK.keys.has(f)) return [{ key: f, pause: 0 }];
+  const segs = segments(text);
+  const lack = segs.filter((s) => !PACK.keys.has(s.key));
+  if (!lack.length && segs.length) return segs;
+  lack.forEach((s) => missing.add(s.text));
+  return null;
+}
+
+let speaking = 0;
+let sources = [];
+let finClips = 0; // cuándo termina lo último que se programó, en el reloj del audio
+function stopClips() {
+  speaking++;
+  sources.forEach((s) => { try { s.stop(); } catch (e) { /* ya terminó */ } });
+  sources = [];
+}
+
+async function playClips(segs) {
+  const id = speaking;
+  const c = ac();
+  if (!c) throw new Error('sin audio');
+  let bufs;
+  try { bufs = await Promise.all(segs.map((s) => clip(s.key))); } catch (e) {
+    if (segs.length === 1 && segs[0].key.startsWith('f-')) return 'parts'; // sin internet: por partes
+    throw e;
+  }
+  if (id !== speaking) return 'ok';
+  const out = c.createGain();
+  out.gain.value = 0.95;
+  out.connect(c.destination);
+  let t = c.currentTime + 0.03;
+  bufs.forEach((b, i) => {
+    const src = c.createBufferSource();
+    src.buffer = b;
+    src.connect(out);
+    src.start(t);
+    sources.push(src);
+    t += b.duration + segs[i].pause;
+  });
+  finClips = t;
+  return 'ok';
+}
+
+const esperar = (ms) => new Promise((listo) => setTimeout(listo, ms));
+
+// Devuelve una promesa que se cumple cuando termina de hablar.
+function speakSystem(text) {
+  if (!('speechSynthesis' in window) || !voice) return Promise.resolve();
+  let listo;
+  const fin = new Promise((ok) => { listo = ok; });
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -108,6 +196,25 @@ export function say(text, { force = false } = {}) {
     u.rate = 0.95;
     u.pitch = 1.05;
     u.volume = 0.9;
+    const tope = setTimeout(listo, 3000 + text.length * 100); // hay navegadores que no avisan
+    u.onend = u.onerror = () => { clearTimeout(tope); listo(); };
     speechSynthesis.speak(u);
-  } catch (e) { /* sin voz */ }
+  } catch (e) { listo(); /* sin voz */ }
+  return fin;
+}
+
+/** Dice `text`. La promesa da true si lo dijo entero, sin que otra frase lo cortara. */
+export function say(text, { force = false } = {}) {
+  if (!voiceOn && !force) return Promise.resolve(false);
+  stopClips();
+  const id = speaking;
+  const entera = () => id === speaking;
+  const segs = usePack() && plan(text);
+  if (!segs) return speakSystem(text).then(entera);
+  try { speechSynthesis?.cancel(); } catch (e) { /* sin voz del sistema */ }
+  return playClips(segs)
+    .then((r) => { if (r === 'parts' && id === speaking) return playClips(segments(text)); return r; })
+    .then(() => (entera() ? esperar(Math.max(0, finClips - ac().currentTime) * 1000) : null))
+    .catch(() => (entera() ? speakSystem(text) : null))
+    .then(entera);
 }

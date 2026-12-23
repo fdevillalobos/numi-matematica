@@ -54,7 +54,51 @@ export function bubble(text, cls = '') {
 }
 
 let toastTimer;
+// Mientras un juego ocupa toda la pantalla, los premios (medallas, misiones, niveles)
+// esperan para no taparlo y salen de a uno cuando se sueltan. Los avisos 'info'
+// responden a un toque de ella y salen siempre.
+let retenidos = false;
+let soltando = false;
+let visible = null; // el premio que está en pantalla
+let infoHasta = 0;  // hasta cuándo se está leyendo un aviso 'info': un premio en cola no lo tapa
+const enEspera = [];
+
+export function retenerAvisos() {
+  retenidos = true;
+  if (!visible) return;
+  enEspera.unshift(visible); // vuelve a salir entero después
+  visible = null;
+  clearTimeout(toastTimer);
+  document.querySelector('.toast')?.classList.remove('show');
+}
+
+export function soltarAvisos() {
+  retenidos = false;
+  if (!soltando) soltarSiguiente();
+}
+
+function soltarSiguiente() {
+  const falta = infoHasta - Date.now();
+  if (falta > 0 && !retenidos && enEspera.length) {
+    soltando = true;
+    setTimeout(soltarSiguiente, falta + 200);
+    return;
+  }
+  const aviso = retenidos ? null : enEspera.shift();
+  soltando = !!aviso;
+  if (!aviso) return;
+  mostrar(...aviso);
+  setTimeout(soltarSiguiente, aviso[1].ms + 200);
+}
+
 export function toast(html, { kind = 'info', ms = 2600 } = {}) {
+  if (kind !== 'info' && (retenidos || soltando)) enEspera.push([html, { kind, ms }]);
+  else mostrar(html, { kind, ms });
+}
+
+function mostrar(html, { kind, ms }) {
+  visible = kind === 'info' ? null : [html, { kind, ms }];
+  infoHasta = kind === 'info' ? Date.now() + ms : 0;
   let el = document.querySelector('.toast');
   if (!el) {
     el = document.createElement('div');
@@ -64,7 +108,7 @@ export function toast(html, { kind = 'info', ms = 2600 } = {}) {
   el.className = `toast toast-${kind} show`;
   el.innerHTML = html;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+  toastTimer = setTimeout(() => { visible = null; el.classList.remove('show'); }, ms);
 }
 
 export function modal(html, { cls = '', onClose, dismissable = true } = {}) {

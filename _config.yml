@@ -1,0 +1,13 @@
+# Qué publica GitHub Pages: sólo la app (docs/decisiones.md, D-20). No es un build de la
+# app: Pages lee esta lista al publicar y copia todo lo demás tal cual.
+# Un archivo o carpeta nueva en la raíz va acá, salvo que la app lo use: lo controla
+# tests/publicacion.test.mjs.
+exclude:
+  - docs
+  - ios
+  - tools
+  - tests
+  - privado
+  - CLAUDE.md
+  - README.md
+  - package.json
